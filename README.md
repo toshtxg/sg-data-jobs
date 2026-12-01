@@ -209,4 +209,4 @@ This project is for educational and research purposes. Job listing data is sourc
 
 ## License
 
-MIT
+Code is released under the [MIT License](LICENSE). Job listing data comes from MyCareersFuture.gov.sg and is not covered by this licence.
