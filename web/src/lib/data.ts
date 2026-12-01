@@ -87,24 +87,41 @@ async function loadClassifiedListingsUncached(
     : "raw_listings!listing_id(title,company,salary_min,salary_max,salary_currency,source_url,posting_date,scraped_at)";
   const select = `id,listing_id,role_category,seniority_level,technical_skills,soft_skills,domain_knowledge,requires_ai_ml,remote_hybrid_onsite,industry,classified_at,model_used,${rawEmbed}`;
 
-  const pageSize = 1000;
-  let offset = 0;
+  // Keyset pagination on (classified_at DESC, id DESC), backed by
+  // classified_listings_classified_at_id_idx. OFFSET pagination made Postgres
+  // build the raw_listings embed for every skipped row, so later pages took
+  // ~15s at ~40k rows and hit the anon role's 3s statement timeout.
+  // Descriptions are large TOASTed text; smaller pages keep each statement
+  // well inside the 3s timeout when several pages render at once.
+  const pageSize = includeDescription ? 250 : 1000;
   const rows: EmbeddedClassifiedRow[] = [];
+  let cursor: { classifiedAt: string; id: string } | null = null;
 
   while (true) {
     const nextPageSize = limit ? Math.min(pageSize, limit - rows.length) : pageSize;
     if (nextPageSize <= 0) break;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from("classified_listings")
       .select(select)
       .order("classified_at", { ascending: false })
-      .range(offset, offset + nextPageSize - 1);
+      .order("id", { ascending: false })
+      .limit(nextPageSize);
+    if (cursor) {
+      const ts = `"${cursor.classifiedAt}"`;
+      query = query.or(
+        `classified_at.lt.${ts},and(classified_at.eq.${ts},id.lt.${cursor.id})`,
+      );
+    }
 
+    const { data, error } = await query;
     if (error) throw new Error(error.message);
-    rows.push(...((data || []) as unknown as EmbeddedClassifiedRow[]));
-    if (!data || data.length < nextPageSize) break;
-    offset += data.length;
+    const page = (data || []) as unknown as EmbeddedClassifiedRow[];
+    rows.push(...page);
+    if (page.length < nextPageSize) break;
+    const last = page[page.length - 1];
+    // classified_at is NOT NULL in the database, though the shared type allows null.
+    cursor = { classifiedAt: String(last.classified_at), id: String(last.id) };
   }
 
   return rows.map((row) => {
@@ -120,11 +137,26 @@ const loadClassifiedListingsCached = unstable_cache(
   { revalidate: 900 },
 );
 
+// The full listing set is tens of MB, over unstable_cache's 2MB item limit,
+// so that cache never stores it. Share one in-flight/recent load per process
+// so pages rendered together (build workers, warm functions) reuse it instead
+// of each pulling every row from Supabase at once.
+const LISTINGS_MEMO_TTL_MS = 900 * 1000;
+const listingsMemo = new Map<string, { at: number; promise: Promise<ClassifiedListing[]> }>();
+
 export function loadClassifiedListings(options: LoadListingOptions = {}) {
-  return loadClassifiedListingsCached(
-    Boolean(options.includeDescription),
-    options.limit ?? null,
-  );
+  const includeDescription = Boolean(options.includeDescription);
+  const limit = options.limit ?? null;
+  const key = `${includeDescription}:${limit}`;
+  const hit = listingsMemo.get(key);
+  if (hit && Date.now() - hit.at < LISTINGS_MEMO_TTL_MS) return hit.promise;
+
+  const promise = loadClassifiedListingsCached(includeDescription, limit);
+  listingsMemo.set(key, { at: Date.now(), promise });
+  promise.catch(() => {
+    if (listingsMemo.get(key)?.promise === promise) listingsMemo.delete(key);
+  });
+  return promise;
 }
 
 async function loadSnapshotsUncached() {

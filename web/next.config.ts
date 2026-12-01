@@ -17,6 +17,16 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // /ai-skills and /market-pulse pull every listing with its description
+  // (~42k rows from Supabase), which takes about a minute.
+  staticPageGenerationTimeout: 180,
+  experimental: {
+    // Every page loads the full listings set from Supabase. Render them in one
+    // worker, two at a time, so the build shares one load instead of
+    // hammering the database with parallel full scans.
+    staticGenerationMinPagesPerWorker: 25,
+    staticGenerationMaxConcurrency: 2,
+  },
   async headers() {
     return [
       {
