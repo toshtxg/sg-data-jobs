@@ -72,6 +72,9 @@ function normalizeClassifiedRow(
   return normalized;
 }
 
+const STATEMENT_TIMEOUT_CODE = "57014";
+const TIMEOUT_RETRY_DELAYS_MS = [1_000, 3_000, 8_000];
+
 async function loadClassifiedListingsUncached(
   includeDescription: boolean,
   limit: number | null,
@@ -96,10 +99,15 @@ async function loadClassifiedListingsUncached(
   const pageSize = includeDescription ? 250 : 1000;
   const rows: EmbeddedClassifiedRow[] = [];
   let cursor: { classifiedAt: string; id: string } | null = null;
+  let timeouts = 0;
 
   while (true) {
-    const nextPageSize = limit ? Math.min(pageSize, limit - rows.length) : pageSize;
-    if (nextPageSize <= 0) break;
+    const fullPageSize = limit ? Math.min(pageSize, limit - rows.length) : pageSize;
+    if (fullPageSize <= 0) break;
+    // Halve the page after each timeout. Besides being lighter, this changes
+    // the URL: Next.js memoizes identical fetches within a render, so repeating
+    // the same request would only return the same error.
+    const nextPageSize = Math.max(Math.floor(fullPageSize / 2 ** timeouts), 1);
 
     let query = supabase
       .from("classified_listings")
@@ -115,7 +123,16 @@ async function loadClassifiedListingsUncached(
     }
 
     const { data, error } = await query;
+    // A full load makes dozens of requests, and one slow one would otherwise
+    // fail the whole build.
+    if (error?.code === STATEMENT_TIMEOUT_CODE && timeouts < TIMEOUT_RETRY_DELAYS_MS.length) {
+      const delay = TIMEOUT_RETRY_DELAYS_MS[timeouts];
+      timeouts += 1;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      continue;
+    }
     if (error) throw new Error(error.message);
+    timeouts = 0;
     const page = (data || []) as unknown as EmbeddedClassifiedRow[];
     rows.push(...page);
     if (page.length < nextPageSize) break;
