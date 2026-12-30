@@ -1,6 +1,6 @@
 # SG Data & AI Job Pulse
 
-A live look at Singapore's data, analytics, and AI job listings. Listings are sourced from [MyCareersFuture.gov.sg](https://www.mycareersfuture.gov.sg/), classified with GPT-5-nano, and served through a production Next.js dashboard on Vercel.
+A live look at Singapore's data, analytics, and AI job listings. Listings are sourced from [MyCareersFuture.gov.sg](https://www.mycareersfuture.gov.sg/), classified with GPT-6 Luna, and served through a production Next.js dashboard on Vercel.
 
 - **Production app:** [sg-data-jobs.vercel.app](https://sg-data-jobs.vercel.app/)
 - **Companies view:** [sg-data-jobs.vercel.app/companies](https://sg-data-jobs.vercel.app/companies)
@@ -29,7 +29,7 @@ sg-data-jobs/
 ├── pipeline/                     # Data pipeline shared by the app
 │   ├── scrapers/
 │   │   └── mycareersfuture.py    # MCF API scraper (newest-first with early-stop)
-│   ├── classifier.py             # GPT-5-nano structured classification
+│   ├── classifier.py             # GPT-6 Luna structured classification
 │   ├── ai_skills_analyzer.py     # AI skills taxonomy
 │   ├── skills_normalizer.py      # Canonical skill name mapping
 │   ├── snapshot.py               # Market snapshot aggregation
@@ -43,7 +43,7 @@ sg-data-jobs/
 └── .env.example
 ```
 
-**Data flow:** MyCareersFuture API -> Supabase (`raw_listings`) -> GPT-5-nano classifier -> Supabase (`classified_listings`) -> snapshot aggregation -> Next.js dashboard on Vercel.
+**Data flow:** MyCareersFuture API -> Supabase (`raw_listings`) -> GPT-6 Luna classifier -> Supabase (`classified_listings`) -> snapshot aggregation -> Next.js dashboard on Vercel.
 
 Pipeline optimizations:
 
@@ -78,7 +78,7 @@ Additional analysis routes exist in the codebase for roles, AI skills, jobs-for-
 | Production frontend | Next.js 16, React 19, Recharts, Tailwind CSS v4 |
 | Hosting | Vercel |
 | Database | Supabase (PostgreSQL) |
-| AI classification | OpenAI GPT-5-nano |
+| AI classification | OpenAI GPT-6 Luna |
 | Data source | MyCareersFuture.gov.sg JSON API |
 | Automation | GitHub Actions |
 | Pipeline language | Python 3.11+ |
@@ -128,7 +128,7 @@ export OPENAI_CLASSIFIER_BATCH_SIZE="10"
 python -m pipeline.run_pipeline
 ```
 
-Scrapes jobs, classifies with GPT-5-nano by default, and generates a market snapshot. Subsequent runs only process new or unclassified listings: the scraper stops paginating a search term once a page contains only already-known URLs, known listings get their lifecycle fields refreshed rather than re-inserted, and the classifier fetches only unclassified rows from the database.
+Scrapes jobs, classifies with GPT-6 Luna by default, and generates a market snapshot. Subsequent runs only process new or unclassified listings: the scraper stops paginating a search term once a page contains only already-known URLs, known listings get their lifecycle fields refreshed rather than re-inserted, and the classifier fetches only unclassified rows from the database.
 
 For manual backlog recovery:
 
@@ -152,7 +152,7 @@ The web app expects these environment variables in `web/.env.local` and in Verce
 SUPABASE_URL="https://your-project.supabase.co"
 SUPABASE_KEY="your-anon-key"
 OPENAI_API_KEY="sk-your-key"
-OPENAI_SUMMARY_MODEL="gpt-5-nano"
+OPENAI_SUMMARY_MODEL="gpt-6-luna"
 ```
 
 ## Deploy on Vercel

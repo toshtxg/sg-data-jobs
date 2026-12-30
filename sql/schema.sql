@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS classified_listings (
     remote_hybrid_onsite TEXT,
     industry TEXT,
     classified_at TIMESTAMPTZ DEFAULT NOW(),
-    model_used TEXT DEFAULT 'gpt-5-nano'
+    model_used TEXT DEFAULT 'gpt-6-luna'
 );
 
 CREATE TABLE IF NOT EXISTS market_snapshots (

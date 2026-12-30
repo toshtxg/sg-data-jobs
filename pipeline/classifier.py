@@ -21,7 +21,7 @@ def _get_required_env(name: str, default: str | None = None) -> str:
 
 
 OPENAI_API_KEY = _get_required_env("OPENAI_API_KEY")
-CLASSIFIER_MODEL = _get_required_env("OPENAI_CLASSIFIER_MODEL", "gpt-5-nano")
+CLASSIFIER_MODEL = _get_required_env("OPENAI_CLASSIFIER_MODEL", "gpt-6-luna")
 CLASSIFICATION_BATCH_SIZE = int(
     (os.environ.get("OPENAI_CLASSIFIER_BATCH_SIZE") or "10").strip()
 )
@@ -31,8 +31,8 @@ DESCRIPTION_CHAR_LIMIT = int(
 REQUEST_DELAY_SECONDS = float(
     (os.environ.get("OPENAI_CLASSIFIER_REQUEST_DELAY_SECONDS") or "0.2").strip()
 )
-# Number of batch requests sent to OpenAI in parallel. Each gpt-5-nano batch
-# of 10 takes ~60-90s, so running them one at a time can't keep up with a
+# Number of batch requests sent to OpenAI in parallel. A batch of 10 can take
+# over a minute, so running them one at a time can't keep up with a
 # day's backlog inside the workflow timeout.
 CLASSIFICATION_CONCURRENCY = int(
     (os.environ.get("OPENAI_CLASSIFIER_CONCURRENCY") or "4").strip()
@@ -46,6 +46,19 @@ _warned_upsert_fallback = False
 
 class ClassificationPipelineError(RuntimeError):
     """Raised when classification cannot safely continue."""
+
+
+def _raise_if_model_unavailable(error: APIError) -> None:
+    """Abort on a 404: the model is retired or wrong, so no batch can succeed."""
+    if getattr(error, "status_code", None) == 404:
+        message = (
+            f"OpenAI model '{CLASSIFIER_MODEL}' is unavailable (404). Set "
+            "OPENAI_CLASSIFIER_MODEL to a current model; see "
+            f"https://platform.openai.com/docs/deprecations. {error}"
+        )
+        logger.error(message)
+        raise ClassificationPipelineError(message) from error
+
 
 SYSTEM_PROMPT = (
     "You are a job market analyst specializing in AI, data, and analytics roles "
@@ -74,6 +87,66 @@ SINGLE_RESULT_SCHEMA = """{
   "remote_hybrid_onsite": "MUST be exactly one of: Remote | Hybrid | Onsite | Unknown",
   "industry": "primary industry sector"
 }"""
+
+# Kept in the same order as the prompt text above. _enforce_enums() still guards
+# against out-of-range values if the model is overridden to one that ignores
+# the schema.
+ROLE_CATEGORIES = [
+    "Data Scientist", "ML Engineer", "Data Analyst", "AI Engineer",
+    "Data Engineer", "Analytics Manager", "MLOps Engineer", "NLP Specialist",
+    "Research Scientist", "BI Analyst", "AI Product Manager", "Other",
+]
+SENIORITY_LEVELS = ["Junior", "Mid", "Senior", "Lead", "Principal", "Director"]
+WORK_MODES = ["Remote", "Hybrid", "Onsite", "Unknown"]
+
+_STRING_LIST = {"type": "array", "items": {"type": "string"}}
+_RESULT_PROPERTIES = {
+    "role_category": {"type": "string", "enum": ROLE_CATEGORIES},
+    "seniority_level": {"type": "string", "enum": SENIORITY_LEVELS},
+    "technical_skills": _STRING_LIST,
+    "soft_skills": _STRING_LIST,
+    "domain_knowledge": _STRING_LIST,
+    "requires_ai_ml": {"type": "boolean"},
+    "remote_hybrid_onsite": {"type": "string", "enum": WORK_MODES},
+    "industry": {"type": "string"},
+}
+
+
+def _strict_object(properties: dict) -> dict:
+    """Object schema meeting strict-mode rules: all keys required, no extras."""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+def _json_schema_format(name: str, schema: dict) -> dict:
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": name, "strict": True, "schema": schema},
+    }
+
+
+# Structured Outputs rather than JSON mode: OpenAI documents only the former
+# for gpt-6-luna.
+SINGLE_RESPONSE_FORMAT = _json_schema_format(
+    "job_classification", _strict_object(_RESULT_PROPERTIES)
+)
+BATCH_RESPONSE_FORMAT = _json_schema_format(
+    "job_classification_batch",
+    _strict_object(
+        {
+            "results": {
+                "type": "array",
+                "items": _strict_object(
+                    {"index": {"type": "integer"}, **_RESULT_PROPERTIES}
+                ),
+            }
+        }
+    ),
+)
 
 USER_PROMPT_TEMPLATE = """Classify this job listing into the categories below.
 
@@ -181,7 +254,7 @@ def classify_listing(
     try:
         response = client.chat.completions.create(
             model=CLASSIFIER_MODEL,
-            response_format={"type": "json_object"},
+            response_format=SINGLE_RESPONSE_FORMAT,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
@@ -202,6 +275,7 @@ def classify_listing(
         if e.code == "insufficient_quota":
             logger.error("OpenAI quota exhausted — aborting classification.")
             raise
+        _raise_if_model_unavailable(e)
         logger.error(f"Classification failed for '{title}': {e}")
         return None
     except Exception as e:
@@ -222,7 +296,7 @@ def classify_batch(listings: list[dict]) -> list[dict | None]:
     try:
         response = client.chat.completions.create(
             model=CLASSIFIER_MODEL,
-            response_format={"type": "json_object"},
+            response_format=BATCH_RESPONSE_FORMAT,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
@@ -270,6 +344,7 @@ def classify_batch(listings: list[dict]) -> list[dict | None]:
         if e.code == "insufficient_quota":
             logger.error("OpenAI quota exhausted — aborting classification.")
             raise
+        _raise_if_model_unavailable(e)
         logger.error(
             "Batch classification failed for %s listing(s): %s",
             len(listings),
@@ -285,13 +360,9 @@ def classify_batch(listings: list[dict]) -> list[dict | None]:
         return [None] * len(listings)
 
 
-VALID_ROLES = {
-    "Data Scientist", "ML Engineer", "Data Analyst", "AI Engineer",
-    "Data Engineer", "Analytics Manager", "MLOps Engineer", "NLP Specialist",
-    "Research Scientist", "BI Analyst", "AI Product Manager", "Other",
-}
-VALID_SENIORITY = {"Junior", "Mid", "Senior", "Lead", "Principal", "Director"}
-VALID_WORK_MODE = {"Remote", "Hybrid", "Onsite", "Unknown"}
+VALID_ROLES = set(ROLE_CATEGORIES)
+VALID_SENIORITY = set(SENIORITY_LEVELS)
+VALID_WORK_MODE = set(WORK_MODES)
 
 
 def _enforce_enums(result: dict) -> dict:

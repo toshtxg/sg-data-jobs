@@ -6,8 +6,11 @@ enum-enforcement helpers are pure and tested directly.
 """
 
 import json
+from types import SimpleNamespace
 
+import httpx
 import pytest
+from openai import NotFoundError
 
 from pipeline import classifier
 from pipeline.classifier import (
@@ -225,6 +228,50 @@ def test_classify_batch_invalid_json_returns_all_none(fake_client):
     fake_client("this is not json{")
     out = classify_batch(_listings(2))
     assert out == [None, None]
+
+
+def _assert_strict(schema):
+    """Strict mode requires every key listed as required and no extras."""
+    if schema["type"] == "object":
+        assert schema["additionalProperties"] is False
+        assert schema["required"] == list(schema["properties"])
+        for child in schema["properties"].values():
+            _assert_strict(child)
+    elif schema["type"] == "array":
+        _assert_strict(schema["items"])
+
+
+def test_response_formats_are_valid_strict_schemas():
+    for fmt in (classifier.SINGLE_RESPONSE_FORMAT, classifier.BATCH_RESPONSE_FORMAT):
+        assert fmt["type"] == "json_schema"
+        assert fmt["json_schema"]["strict"] is True
+        _assert_strict(fmt["json_schema"]["schema"])
+
+
+def _not_found_error():
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    return NotFoundError(
+        "The model has been deprecated",
+        response=httpx.Response(404, request=request),
+        body=None,
+    )
+
+
+def test_retired_model_aborts_with_a_clear_error(unprocessed_env, monkeypatch):
+    real_classify_chunk = classifier._classify_chunk
+    unprocessed_env(10)
+    monkeypatch.setattr(classifier, "_classify_chunk", real_classify_chunk)
+
+    class _Completions:
+        def create(self, **_kwargs):
+            raise _not_found_error()
+
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=_Completions()))
+    monkeypatch.setattr(classifier, "client", fake)
+    with pytest.raises(
+        classifier.ClassificationPipelineError, match="OPENAI_CLASSIFIER_MODEL"
+    ):
+        classifier.classify_unprocessed(None, batch_size=5, concurrency=2)
 
 
 # ---------------------------------------------------------------------------
