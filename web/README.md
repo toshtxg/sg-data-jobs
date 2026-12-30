@@ -56,7 +56,7 @@ Create `web/.env.local`:
 SUPABASE_URL="https://your-project.supabase.co"
 SUPABASE_KEY="your-anon-key"
 OPENAI_API_KEY="sk-your-key"
-OPENAI_SUMMARY_MODEL="gpt-5-nano"
+OPENAI_SUMMARY_MODEL="gpt-6-luna"
 ```
 
 Run the dev server:

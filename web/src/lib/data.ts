@@ -217,7 +217,7 @@ export function compactListingsForClient(
 export async function generateMarketSummary(snapshot: MarketSnapshot | null) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey || !snapshot) return null;
-  const model = process.env.OPENAI_SUMMARY_MODEL || "gpt-5-nano";
+  const model = process.env.OPENAI_SUMMARY_MODEL || "gpt-6-luna";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3_500);
 

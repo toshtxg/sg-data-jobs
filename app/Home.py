@@ -106,7 +106,7 @@ with st.sidebar:
         "not the whole picture."
     )
     st.markdown(
-        "**Methodology:** GPT-5-nano classifies each listing into role "
+        "**Methodology:** GPT-6 Luna classifies each listing into role "
         "category, seniority, skills, and industry."
     )
     st.markdown(
