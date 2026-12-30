@@ -2,6 +2,7 @@ import {
   AI_INVOLVEMENT_LEVELS,
   AI_SKILLS_TAXONOMY,
   DEFAULT_ROLES,
+  ROLE_CATEGORIES,
   SENIORITY_LEVELS,
 } from "@/lib/constants";
 import type {
@@ -180,6 +181,89 @@ export function buildSenioritySkillMatrix(listings: ClassifiedListing[], topN = 
       return { level, value: Math.round((count / total) * 100) };
     }),
   }));
+}
+
+export type RoleInsightsData = {
+  roleBars: ChartDatum[];
+  skillBars: ChartDatum[];
+  seniorityMatrix: ReturnType<typeof buildSenioritySkillMatrix>;
+  roleMatrixSkills: string[];
+  roleMatrix: { role: string; total: number; counts: number[] }[];
+};
+
+export const ROLE_SCOPES = [
+  "Data & Analytics",
+  "All Roles",
+  ...ROLE_CATEGORIES.filter((role) => role !== "Other"),
+];
+
+function filterByRoleScope(rows: ClassifiedListing[], scope: string) {
+  if (scope === "All Roles") return rows.filter((row) => row.role_category !== "Other");
+  if (scope === "Data & Analytics") return rows.filter((row) => isDataRole(row.role_category));
+  return rows.filter((row) => row.role_category === scope);
+}
+
+/** Chart data for every role scope, so /roles need not send listings. */
+export function buildRoleInsights(
+  listings: ClassifiedListing[],
+): Record<string, RoleInsightsData> {
+  return Object.fromEntries(
+    ROLE_SCOPES.map((scope) => {
+      const scoped = filterByRoleScope(listings, scope);
+      const skillBars = skillCounts(scoped, 12);
+      const roleMatrixSkills = skillBars.map((item) => item.name);
+      const roleMatrix = ROLE_CATEGORIES.filter((role) => role !== "Other")
+        .map((role) => {
+          const roleRows = scoped.filter((row) => row.role_category === role);
+          return {
+            role,
+            total: roleRows.length,
+            counts: roleMatrixSkills.map(
+              (skill) =>
+                roleRows.filter((row) => (row.technical_skills || []).includes(skill)).length,
+            ),
+          };
+        })
+        .filter((row) => row.total > 0);
+
+      return [
+        scope,
+        {
+          roleBars: topCounts(countBy(scoped, (row) => row.role_category), 12),
+          skillBars,
+          seniorityMatrix: buildSenioritySkillMatrix(scoped, 16),
+          roleMatrixSkills,
+          roleMatrix,
+        },
+      ];
+    }),
+  );
+}
+
+export type LearningRoadmapData = {
+  seniorityMatrix: ReturnType<typeof buildSenioritySkillMatrix>;
+  topSkills: string[];
+};
+
+/** Skill sequence for every role, so /learning-roadmap need not send listings. */
+export function buildLearningRoadmaps(
+  listings: ClassifiedListing[],
+): Record<string, LearningRoadmapData> {
+  return Object.fromEntries(
+    ROLE_CATEGORIES.filter((role) => role !== "Other").map((role) => {
+      const roleRows = listings.filter((row) => row.role_category === role);
+      const matrixRows = roleRows.length
+        ? roleRows
+        : listings.filter((row) => isDataRole(row.role_category));
+      return [
+        role,
+        {
+          seniorityMatrix: buildSenioritySkillMatrix(matrixRows, 18),
+          topSkills: skillCounts(roleRows, 22).map((item) => item.name),
+        },
+      ];
+    }),
+  );
 }
 
 export type AiSkillsAnalysis = {

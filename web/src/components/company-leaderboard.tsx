@@ -12,8 +12,9 @@ import {
   YAxis,
 } from "recharts";
 import { compactSalary, countBy, formatDate, skillCounts, topCounts } from "@/lib/market";
+import { unpackListings, type PackedListings } from "@/lib/packed-listings";
 import { safeJobSourceUrl } from "@/lib/security";
-import type { ClassifiedListing } from "@/lib/types";
+import type { ChartDatum } from "@/lib/types";
 import { HorizontalBars, VerticalBars } from "@/components/charts";
 import { Badge, EmptyState, Panel, SectionTitle } from "@/components/ui";
 
@@ -71,16 +72,14 @@ function formatBucketLabel(bucket: string, granularity: Granularity): string {
   }
 }
 
-export function CompanyLeaderboard({ listings }: { listings: ClassifiedListing[] }) {
-  const companies = useMemo(() => {
-    return topCounts(
-      countBy(
-        listings.filter((row) => row.role_category !== "Other"),
-        (row) => row.raw.company,
-      ),
-      50,
-    );
-  }, [listings]);
+export function CompanyLeaderboard({
+  companies,
+  packed,
+}: {
+  companies: ChartDatum[];
+  packed: PackedListings;
+}) {
+  const listings = useMemo(() => unpackListings(packed), [packed]);
 
   const [selected, setSelected] = useState(companies[0]?.name || "");
   const [granularity, setGranularity] = useState<Granularity>("weekly");
@@ -88,7 +87,7 @@ export function CompanyLeaderboard({ listings }: { listings: ClassifiedListing[]
   const companyRows = useMemo(
     () =>
       listings
-        .filter((row) => row.raw.company === selected && row.role_category !== "Other")
+        .filter((row) => row.raw.company === selected)
         .sort((a, b) =>
           String(b.raw.posting_date).localeCompare(String(a.raw.posting_date)),
         ),

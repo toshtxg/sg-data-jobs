@@ -1,4 +1,5 @@
-import { compactListingsForClient, loadClassifiedListings } from "@/lib/data";
+import { loadClassifiedListings } from "@/lib/data";
+import { buildRoleInsights } from "@/lib/market";
 import { salaryPercentilesByKey, type SalaryPercentiles } from "@/lib/salary";
 import { RoleInsights } from "@/components/role-insights";
 import { DataCaveat } from "@/components/data-caveat";
@@ -47,13 +48,12 @@ export default async function RolesPage() {
   const dataRows = listings.filter((row) => row.role_category !== "Other");
   const byRole = salaryPercentilesByKey(dataRows, (row) => row.role_category);
   const bySeniority = salaryPercentilesByKey(dataRows, (row) => row.seniority_level);
-  const clientListings = compactListingsForClient(listings);
 
   return (
     <>
       <PageHeader title="Role Taxonomy & Skills" eyebrow="Role demand and skill mix" />
       <DataCaveat />
-      <RoleInsights listings={clientListings} />
+      <RoleInsights insights={buildRoleInsights(listings)} />
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         <Panel>
           <SectionTitle>Salary Percentiles By Role</SectionTitle>
