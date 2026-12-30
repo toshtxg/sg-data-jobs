@@ -20,6 +20,7 @@ import {
   formatSalary,
   toNumber,
 } from "@/lib/market";
+import { unpackListings, type PackedListings } from "@/lib/packed-listings";
 import { csvCell, safeJobSourceUrl } from "@/lib/security";
 import type { ClassifiedListing } from "@/lib/types";
 import { Badge, EmptyState, Panel } from "@/components/ui";
@@ -158,7 +159,8 @@ function compareListings(a: ClassifiedListing, b: ClassifiedListing, sort: strin
   return String(b.raw.posting_date).localeCompare(String(a.raw.posting_date));
 }
 
-export function JobExplorer({ listings }: { listings: ClassifiedListing[] }) {
+export function JobExplorer({ packed }: { packed: PackedListings }) {
+  const listings = useMemo(() => unpackListings(packed), [packed]);
   const [roles, setRoles] = useState<string[]>([]);
   const [seniorityLevels, setSeniorityLevels] = useState<string[]>([]);
   const [searchInput, setSearchInput] = useState("");

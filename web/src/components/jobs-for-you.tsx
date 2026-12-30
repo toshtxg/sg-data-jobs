@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { ExternalLink, Target } from "lucide-react";
 import { ROLE_CATEGORIES, SENIORITY_LEVELS, WORK_MODES } from "@/lib/constants";
-import { compactSalary, formatDate, uniqueSkills } from "@/lib/market";
+import { compactSalary, formatDate } from "@/lib/market";
+import { unpackListings, type PackedListings } from "@/lib/packed-listings";
 import { safeJobSourceUrl } from "@/lib/security";
 import type { ClassifiedListing } from "@/lib/types";
 import { Badge, EmptyState, Panel } from "@/components/ui";
@@ -15,8 +16,14 @@ type MatchRow = {
   pct: number;
 };
 
-export function JobsForYou({ listings }: { listings: ClassifiedListing[] }) {
-  const skillOptions = useMemo(() => uniqueSkills(listings).slice(0, 80), [listings]);
+export function JobsForYou({
+  packed,
+  skillOptions,
+}: {
+  packed: PackedListings;
+  skillOptions: string[];
+}) {
+  const listings = useMemo(() => unpackListings(packed), [packed]);
   const [skillsText, setSkillsText] = useState("Python, SQL, Tableau");
   const [role, setRole] = useState("");
   const [seniority, setSeniority] = useState("");
@@ -37,7 +44,6 @@ export function JobsForYou({ listings }: { listings: ClassifiedListing[] }) {
     const userLower = new Set([...userSkills].map((skill) => skill.toLowerCase()));
     const scored: MatchRow[] = [];
     for (const listing of listings) {
-      if (listing.role_category === "Other") continue;
       if (role && listing.role_category !== role) continue;
       if (seniority && listing.seniority_level !== seniority) continue;
       if (workMode && listing.remote_hybrid_onsite !== workMode) continue;
@@ -87,7 +93,7 @@ export function JobsForYou({ listings }: { listings: ClassifiedListing[] }) {
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          {skillOptions.slice(0, 18).map((skill) => (
+          {skillOptions.map((skill) => (
             <button key={skill} onClick={() => addSkill(skill)} className="rounded-md border border-line px-2 py-1 text-xs text-muted hover:border-accent hover:text-foreground">
               {skill}
             </button>

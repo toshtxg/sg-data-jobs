@@ -1,36 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { DEFAULT_ROLES, ROLE_CATEGORIES } from "@/lib/constants";
-import { buildSenioritySkillMatrix, countBy, skillCounts, topCounts } from "@/lib/market";
-import type { ClassifiedListing } from "@/lib/types";
+import { useState } from "react";
+import { ROLE_SCOPES, type RoleInsightsData } from "@/lib/market";
 import { HorizontalBars, MatrixHeatmap, VerticalBars } from "@/components/charts";
 import { EmptyState, Panel, SectionTitle } from "@/components/ui";
 
-export function RoleInsights({ listings }: { listings: ClassifiedListing[] }) {
-  const [scope, setScope] = useState("Data & Analytics");
-  const scoped = useMemo(() => {
-    if (scope === "All Roles") return listings.filter((row) => row.role_category !== "Other");
-    if (scope === "Data & Analytics") return listings.filter((row) => DEFAULT_ROLES.includes(row.role_category || ""));
-    return listings.filter((row) => row.role_category === scope);
-  }, [listings, scope]);
-  const roleBars = topCounts(countBy(scoped, (row) => row.role_category), 12);
-  const topSkillBars = skillCounts(scoped, 15);
-  const matrix = buildSenioritySkillMatrix(scoped, 16);
-  const topSkills = skillCounts(scoped, 12).map((item) => item.name);
-  const roleMatrix = ROLE_CATEGORIES.filter((role) => role !== "Other")
-    .map((role) => {
-      const roleRows = scoped.filter((row) => row.role_category === role);
-      return {
-        role,
-        total: roleRows.length,
-        values: topSkills.map((skill) => ({
-          skill,
-          count: roleRows.filter((row) => (row.technical_skills || []).includes(skill)).length,
-        })),
-      };
-    })
-    .filter((row) => row.total > 0);
+export function RoleInsights({ insights }: { insights: Record<string, RoleInsightsData> }) {
+  const [scope, setScope] = useState(ROLE_SCOPES[0]);
+  const { roleBars, skillBars, seniorityMatrix, roleMatrixSkills, roleMatrix } = insights[scope];
 
   return (
     <div className="space-y-4">
@@ -38,9 +15,7 @@ export function RoleInsights({ listings }: { listings: ClassifiedListing[] }) {
         <label className="block max-w-sm text-sm">
           <span className="text-muted">Role focus</span>
           <select value={scope} onChange={(event) => setScope(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-line bg-panel-strong px-3 text-foreground outline-none focus:border-accent">
-            <option>Data & Analytics</option>
-            <option>All Roles</option>
-            {ROLE_CATEGORIES.filter((role) => role !== "Other").map((role) => <option key={role}>{role}</option>)}
+            {ROLE_SCOPES.map((item) => <option key={item}>{item}</option>)}
           </select>
         </label>
       </Panel>
@@ -51,12 +26,12 @@ export function RoleInsights({ listings }: { listings: ClassifiedListing[] }) {
         </Panel>
         <Panel>
           <SectionTitle>Top Skills</SectionTitle>
-          {topSkillBars.length ? <VerticalBars data={topSkillBars.slice(0, 12)} /> : <EmptyState>No skill data.</EmptyState>}
+          {skillBars.length ? <VerticalBars data={skillBars} /> : <EmptyState>No skill data.</EmptyState>}
         </Panel>
       </div>
       <Panel>
         <SectionTitle>Skill Progression By Seniority</SectionTitle>
-        {matrix.length ? <MatrixHeatmap rows={matrix} /> : <EmptyState>No seniority data available.</EmptyState>}
+        {seniorityMatrix.length ? <MatrixHeatmap rows={seniorityMatrix} /> : <EmptyState>No seniority data available.</EmptyState>}
       </Panel>
       <Panel>
         <SectionTitle>Skills By Role</SectionTitle>
@@ -65,17 +40,17 @@ export function RoleInsights({ listings }: { listings: ClassifiedListing[] }) {
             <thead>
               <tr>
                 <th className="sticky left-0 bg-panel px-2 py-2 text-left text-muted">Role</th>
-                {topSkills.map((skill) => <th key={skill} className="min-w-24 px-2 py-2 text-left text-muted">{skill}</th>)}
+                {roleMatrixSkills.map((skill) => <th key={skill} className="min-w-24 px-2 py-2 text-left text-muted">{skill}</th>)}
               </tr>
             </thead>
             <tbody>
               {roleMatrix.map((row) => (
                 <tr key={row.role}>
                   <td className="sticky left-0 bg-panel px-2 py-2 text-foreground">{row.role}</td>
-                  {row.values.map((value) => {
-                    const pct = row.total ? Math.round((value.count / row.total) * 100) : 0;
+                  {row.counts.map((count, index) => {
+                    const pct = row.total ? Math.round((count / row.total) * 100) : 0;
                     return (
-                      <td key={value.skill} className="px-1 py-1">
+                      <td key={roleMatrixSkills[index]} className="px-1 py-1">
                         <div className="rounded-md px-2 py-2 text-xs" style={{ background: `rgba(245,158,11,${Math.max(pct, 6) / 100})` }}>{pct}%</div>
                       </td>
                     );
