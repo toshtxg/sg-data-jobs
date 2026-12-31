@@ -32,6 +32,7 @@ export default async function DashboardPage() {
     loadLatestPullTimestamp(),
   ]);
   const clientListings = compactListingsForClient(listings);
+  const newThisWeek = clientListings.filter((row) => isRecentListing(row)).length;
   const recent = clientListings
     .filter((row) => row.role_category !== "Other" && isRecentListing(row))
     .sort((a, b) => String(b.raw.posting_date).localeCompare(String(a.raw.posting_date)))
@@ -97,7 +98,7 @@ export default async function DashboardPage() {
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Tracked listings" value={clientListings.length.toLocaleString()} detail="Classified jobs in Supabase" />
-        <MetricCard label="New this week" value={recent.length.toLocaleString()} detail="Based on posting date" />
+        <MetricCard label="New this week" value={newThisWeek.toLocaleString()} detail="Posted in the last 7 days" />
         <MetricCard label="Top data role" value={topRole} detail="Excludes non-data roles" />
         <MetricCard label="Top skill" value={topSkill?.name || "N/A"} detail={topSkill ? `${topSkill.value} mentions` : "No skill data"} />
       </div>

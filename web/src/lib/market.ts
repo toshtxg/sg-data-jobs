@@ -75,8 +75,12 @@ export function isDataRole(role: string | null | undefined) {
 export function isRecentListing(row: ClassifiedListing, days = 7) {
   const posted = parseDate(row.raw.posting_date);
   if (!posted) return false;
-  const cutoff = Date.now() - days * 86_400_000;
-  return posted.getTime() >= cutoff;
+  // Compare whole days, as the pipeline's new_listings_count does: posting_date
+  // has no time, so a cutoff with one would drop the earliest day.
+  const cutoff = new Date();
+  cutoff.setUTCHours(0, 0, 0, 0);
+  cutoff.setUTCDate(cutoff.getUTCDate() - days);
+  return posted.getTime() >= cutoff.getTime();
 }
 
 export function countBy<T>(items: T[], getKey: (item: T) => string | null | undefined) {
